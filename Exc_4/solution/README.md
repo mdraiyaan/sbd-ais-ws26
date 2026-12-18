@@ -38,7 +38,7 @@ in a PostgreSQL database that also runs in a container.
 | `repository/db.go` | `prepopulate()` inserts 4 drinks and 4 orders when the database is empty |
 | `Dockerfile` | Multi-stage build: compile in `golang:1.27`, run in `alpine` |
 | `run.sh` | Builds the image and starts the database and the order service |
-| `stop.sh` | Removes both containers (`--purge` also deletes the volume) |
+| `stop.sh` | Removes the containers (`--purge` also deletes the volume) |
 | `.dockerignore` | Keeps scripts and docs out of the build context |
 | `.gitattributes` | Keeps LF line endings for `*.sh`, `*.env` and `Dockerfile` (needed on Windows) |
 
@@ -173,14 +173,43 @@ docker exec orderservice-db psql -U docker -d order -p 5555 -c 'SELECT * FROM dr
 
 ## Database viewer
 
-Connect DBeaver, GoLand or VS Code with:
+I used VS Code with Microsoft's [PostgreSQL extension](https://marketplace.visualstudio.com/items?itemName=ms-ossdata.vscode-pgsql).
+Any viewer (DBeaver, GoLand, ...) works with these settings:
 
 | Setting | Value |
 |---------|-------|
 | Host | `localhost` |
-| Port | `5555` |
+| Port | `5555` on Linux, `15555` on Docker Desktop (see below) |
 | Database | `order` |
 | User / Password | `docker` / `docker` |
+
+![VS Code PostgreSQL extension connected to the order database](images/db-viewer.png)
+
+The screenshot shows the connection `orderservice-db` with the tables `drinks` and `orders`
+that GORM created, and the result of this query:
+
+```sql
+SELECT d.id, d.name, ROUND(d.price::numeric, 2) AS price, d.description,
+       COALESCE(SUM(o.amount), 0) AS total_ordered
+FROM drinks d
+LEFT JOIN orders o ON o.drink_id = d.id AND o.deleted_at IS NULL
+GROUP BY d.id
+ORDER BY d.id;
+```
+
+Water has 5 orders because of the order that was posted during testing.
+
+### Reaching the database from Windows / macOS
+
+On Docker Desktop the host network is the network of Docker's internal VM, so port `5555`
+is not reachable from Windows. A small forwarding container makes it available on `localhost:15555`:
+
+```sh
+docker run -d --name orderservice-db-proxy -p 127.0.0.1:15555:5555 \
+  alpine/socat tcp-listen:5555,fork,reuseaddr tcp:172.17.0.1:5555
+```
+
+`172.17.0.1` is the Docker bridge gateway, which is the VM where PostgreSQL listens.
 
 ## Note for Docker Desktop (Windows / macOS)
 
